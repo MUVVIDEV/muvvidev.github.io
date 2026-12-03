@@ -8,7 +8,8 @@ const nextUrl = (() => {
   return /^[a-z0-9][a-z0-9._\/-]*(\?[a-z0-9=&._-]*)?(#[a-z0-9_-]*)?$/i.test(n) && !n.includes('..') && !n.includes('//') ? n : 'index.html';
 })();
 
-if (session()) location.replace(nextUrl);
+// Com back do MUVVI (config.json › "backend") o login vale lá, não na sessão local do ArtAtk: não pula a tela.
+if (session() && !(await loadConfig().catch(() => ({}))).backend) location.replace(nextUrl);
 
 const form = document.getElementById('form'), err = document.getElementById('err'), go = document.getElementById('go');
 const note = document.getElementById('g-note'), gbtn = document.getElementById('g-btn');
@@ -35,6 +36,24 @@ const placeholder = (msg) => {
 };
 
 const cfg = await loadConfig();
+
+// ---- Back do MUVVI (servidor na Oracle) ----
+// O Google confirma o e-mail AQUI (o github.io é a origem autorizada no cliente OAuth) e o ID token segue num POST
+// de formulário para o servidor, que confere o token com o Google, confere o e-mail na lista do MUVVI, abre a sessão
+// no domínio dele e leva ao painel. ?volta=/muvvi/... (vindo do servidor) diz para qual página do painel voltar.
+const volta = new URLSearchParams(location.search).get('volta') || '';
+function entrarNoBackend(credential) {
+  const f = document.createElement('form');
+  f.method = 'POST';
+  f.action = new URL('api/muvvi/admin/google', cfg.backend).href;
+  for (const [k, v] of Object.entries({ credential, volta })) {
+    const i = document.createElement('input');
+    i.type = 'hidden'; i.name = k; i.value = v;
+    f.append(i);
+  }
+  document.body.append(f);
+  f.submit();
+}
 
 // ---- Pedir acesso (e-mail institucional) ----
 // O Google já confirmou o e-mail, mas ele não está em users.json. Aqui a pessoa entra na fila; um administrador aprova.
@@ -69,6 +88,7 @@ if (!cfg.googleClientId) {
       client_id: cfg.googleClientId,
       callback: async ({ credential }) => {
         err.textContent = ''; note.textContent = 'Verificando…';
+        if (cfg.backend) { note.textContent = 'Entrando no painel do MUVVI…'; return entrarNoBackend(credential); }
         try { await loginWithGoogle(credential, cfg.googleClientId); location.href = nextUrl; }
         catch (ex) { note.textContent = ''; err.textContent = ex.message; if (/não está liberado/.test(ex.message)) oferecerPedido(); }
       },
